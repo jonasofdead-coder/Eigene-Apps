@@ -1,15 +1,19 @@
 // Suche, Filter und Datumstexte.
-import { euro, deutsch } from './extrakt.js';
+import { euro, deutsch, nurJahr } from './extrakt.js';
 const MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'], KURZ = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sept.', 'Okt.', 'Nov.', 'Dez.'];
 export const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-export const tag = s => s ? `${+s.slice(8)}. ${KURZ[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}` : '';
-export const monat = s => `${MON[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}`;
+export const tag = s => nurJahr(s) ? s : s ? `${+s.slice(8)}. ${KURZ[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}` : '';
+export const monat = s => nurJahr(s) ? s : `${MON[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}`;
 export const tageBis = (s, h = heute()) => Math.round((Date.parse(s) - Date.parse(h)) / 864e5);
 export function fristText(s, h = heute()) { const n = tageBis(s, h); return n < 0 ? `überfällig seit ${tag(s)}` : n === 0 ? 'heute fällig' : n === 1 ? 'morgen fällig' : n < 15 ? `noch ${n} Tage` : `bis ${tag(s)}`; }
 /** Text neben einer Aufgabe, dazu die passende Farbe. */
 export function stand(a, lang) { if (a.erledigt) return { t: `Erledigt am ${tag(a.erledigt)}`, k: 'fertig' }; if (a.alt) return { t: a.frist ? `war zu erledigen bis ${tag(a.frist)}` : 'war zu erledigen', k: 'alt' }; if (!a.frist) return { t: 'Ohne Frist', k: '' }; const n = tageBis(a.frist); return { t: fristText(a.frist) + (lang && n >= 0 && n < 15 ? `, ${tag(a.frist)}` : ''), k: n < 0 ? 'spaet' : '' }; }
 export const norm = s => (s || '').toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export const jahrVon = b => b.angekommen.slice(0, 4);
+/** Briefe ohne Datum gehören zu keinem Jahr, außer du hast die Ankunft selbst eingetragen. */
+export const OHNE = 'ohne', jahrName = j => j === OHNE ? 'Nicht zuordenbar' : j;
+export const jahrVon = b => b.stand !== 'fertig' || b.briefdatum || b.eigen?.includes('angekommen') ? b.angekommen.slice(0, 4) : OHNE;
+/** Alle vorkommenden Jahre, das neueste zuerst, "Nicht zuordenbar" ganz am Ende. */
+export const jahreVon = l => [...new Set(l.map(jahrVon))].sort((a, b) => (a === OHNE) - (b === OHNE) || b.localeCompare(a));
 /** alt = Frist war beim Einscannen eines alten Briefs längst vorbei. Zählt nicht als offen. */
 export const status = b => !b.aufgabe || (b.aufgabe.alt && !b.aufgabe.erledigt) ? 'ohne' : b.aufgabe.erledigt ? 'erledigt' : 'offen';
 

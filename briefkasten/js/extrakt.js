@@ -6,6 +6,8 @@ const MONKURZ = ['jan', 'feb', 'mär', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep',
 export const iso = (j, m, t) => { const d = new Date(Date.UTC(j, m - 1, t)); return d.getUTCMonth() === m - 1 && d.getUTCDate() === t ? d.toISOString().slice(0, 10) : null; };
 export const plusTage = (s, n) => { const d = new Date(s + 'T00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export const plusMonate = (s, n) => { const [j, m, t] = s.split('-').map(Number), e = new Date(Date.UTC(j, m - 1 + n + 1, 0)).getUTCDate(); return new Date(Date.UTC(j, m - 1 + n, Math.min(t, e))).toISOString().slice(0, 10); };
+/** Manche Briefe nennen nur ein Jahr. Dann ist das Datum einfach "2025", ohne einen Tag zu erfinden. */
+export const nurJahr = s => /^\d{4}$/.test(s || '');
 export const deutsch = s => s ? s.split('-').reverse().join('.') : '';
 export const euro = n => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n);
 
@@ -73,6 +75,8 @@ export function empfaengerFinden(z) {
 const RECHT = /(?<=^|[\s(])(gmbh(\s*&\s*co\.?\s*kg)?|ag(?!\p{L})|e\.?\s?g\.?(?=\s|,|$)|e\.?\s?k\.?(?=\s|,|$)|kg(aa)?|ohg|se|mbh|ug|gbr|e\.?\s?v\.?(?=\s|,|$)|a\.\s?g\.?|k\.?d\.?ö\.?r\.?|aör|inc|ltd|s\.?a\.?r\.?l)(?!\p{L})/iu;
 const STELLE = /stadtwerke|finanzamt|zollamt|krankenkasse|versicherung|hochschule|universit[äa]t|\bpraxis\b|praxis\b|zahnarzt|autohaus|hausverwaltung|\bbank\b|bausparkasse|sparkasse|volksbank|landratsamt|agentur für arbeit|jobcenter|rentenversicherung|familienkasse|beitragsservice|studierendenwerk|^stadt |^gemeinde |^markt |amtsgericht|klinik|verein|werkstatt|kanzlei|genossenschaft|kindergarten|schule|beh[öo]rde\b/i;
 const KEIN_ABSENDER = /^(herrn?|herm|frau|familie|an |datum|kunden|rechnung|vertrag|seite|telefon|tel\b|fax|e-?mail|www|iban|bic|ihr[e]?\b|unser|sehr geehrte|betreff|postfach|\d|name\b|geburts|vorname|bei r[üu]ckfragen|bitte|amtlich|betreuende|es betreut|sie werden|telefonischer|krankenkasse bzw|mit |f[üu]r |pers[öo]nliche|gegr[üu]ndet|zukunft|termin|mitteilung|deutsche post|dialogpost|infopost|entgelt bezahlt|einschreiben|an alle|dv ?\d|eine? (service|marke) )/i;
+/** Beschriftungen in Formularen. Als Überschrift sind manche davon richtig, als Absender nie. */
+const FORMULAR = /^(anschrift|adresse|wohnort|stra[ßs]e|staatsangeh[öo]rigkeit|familienstand|steuerklasse|konfession|unterschrift|personalfragebogen|fragebogen|formular|antrag)\W*$/i;
 const BRAUCHT_ORT = /^(finanzamt|stadtwerke|stadtverwaltung|landratsamt|rathaus|b[üu]rgerb[üu]ro|amtsgericht|personalausweisbeh[öo]rde|ausl[äa]nderbeh[öo]rde|stadtkasse|ordnungsamt|sparkasse|volksbank|jobcenter|zollamt|hauptzollamt|einwohnermeldeamt)$/i;
 export const absenderKurz = s => s.replace(/\s*[–—|•·]\s.*$/, '').replace(RECHT, '').replace(/[\s,;:.&-]+$/, '').replace(/\s{2,}/g, ' ').trim() || s.trim();
 export const schluessel = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
@@ -83,9 +87,10 @@ const NURSORTE = /^(krankenkasse|versicherung|bank|verein|schule|praxis|klinik|w
 const echtesWort = s => BEKANNT.some(b => b[0].test(s)) || !NURSORTE.test(s) && (l => l.filter(w => new Set(w.toLowerCase()).size > 2).length > l.length / 2)(s.match(/\p{L}{3,}/gu) || []) && (s.match(/\p{L}{3,}/gu) || []).some(w => new Set(w.toLowerCase()).size > 2 && (/[aeiouyäöü]/i.test(w) && /[^aeiouyäöü]/i.test(w) || w.length < 5 && w === w.toUpperCase()));
 function absenderFinden(z, text, ich) {
   const kand = new Map(), voll = schluessel(text), abs = abschnitte(z); let ort = '';
-  const dazu = (s, p) => { s = s.split('\t')[0].replace(/^[^\p{L}\d]+|[^\p{L}\d.)]+$/gu, '').trim(); if (s.length < 3 || s.length > 70 || KEIN_ABSENDER.test(s) || /[€%!?]|^(jetzt|neu|nur|ihr)\b|@|www\.|\btel\b|\btel[.:]/i.test(s) || (s.match(/\p{L}/gu) || []).length < s.length * .6 || daten(s).length || ich.some(n => s.toLowerCase().split(/[^\p{L}]+/u).includes(n)) && !RECHT.test(s) || SORTE.test(s) && !RECHT.test(s) && !STELLE.test(s)) return;
+  const dazu = (s, p) => { s = s.split('\t')[0].replace(/^[^\p{L}\d]+|[^\p{L}\d.)]+$/gu, '').trim(); if (s.length < 3 || s.length > 70 || KEIN_ABSENDER.test(s) || FORMULAR.test(s) || /[€%!?]|^(jetzt|neu|nur|ihr)\b|@|www\.|\btel\b|\btel[.:]/i.test(s) || (s.match(/\p{L}/gu) || []).length < s.length * .6 || daten(s).length || ich.some(n => s.toLowerCase().split(/[^\p{L}]+/u).includes(n)) && !RECHT.test(s) || SORTE.test(s) && !RECHT.test(s) && !STELLE.test(s)) return;
     s = s.replace(/^\p{Lu}[.\s]\s*(?=\p{Lu}\p{L}{4,})/u, m => STELLE.test(s) ? '' : m); if (!echtesWort(s)) return;
     s = s.replace(/,\s+((am|an der|im|auf dem|zum|zur)\s\p{Lu}.*|[^,]*\s\d+\s?[a-z]?|[^,]*(stra[ßs]e|str\.|platz|weg|allee))$/iu, '');
+    const firma = s.match(RECHT); if (firma && /^\s*,/.test(s.slice(firma.index + firma[0].length))) s = s.slice(0, firma.index + firma[0].length); // "Muster GmbH, Musterhof": nach dem Komma beginnt die Anschrift
     const erst = s.match(/^\p{Ll}{3,}(?=\s)/u)?.[0]; if (erst) { const g = [...text.matchAll(new RegExp('(?<!\\p{L})\\p{L}' + erst + '(?!\\p{L})', 'giu'))].map(m => m[0]); if (g.length > 1) s = g[0] + s.slice(erst.length); }
     const k = schluessel(absenderKurz(s)); if (k.length < 3) return; const e = kand.get(k) || { s: absenderKurz(s), p: 0 }; e.p += p; kand.set(k, e); };
   // Kleine Absenderzeile über dem Adressfeld: "Firma, Straße 1, 12345 Ort", "Firma AG, 12345 Ort" oder nur "Markt 1, 12345 Ort"
@@ -339,6 +344,17 @@ function kurztext({ betrag, aufgabe, abb, art, text, ss, hinweis, datum, werbung
 }
 
 /** Hauptfunktion. seiten = Zeilen je Seite, gelernt = Korrekturen je Absender, eigene = eigene Ordner, ich = eigene Nachnamen (klein geschrieben). */
+/** Jahre, um die es in einem Brief ohne Datum geht, zum Beispiel "Nebenkosten 2025". gut = steht klar da, alle = zur Auswahl. */
+export function jahreFinden(betreff, text, heute, frist) {
+  const p = {}, dies = heute.slice(0, 4), grenze = plusTage(heute, 21).slice(0, 4), JAHR = /(?<![\d.,\/–-]|\d )((?:19|20)\d\d)(?!\d|[.,–-]\d| \d{3,4}\b)/g;
+  const zaehle = (t, plus) => { t = t.replace(/((?:19|20)\d\d)\s?[\/–-]\s?((?:19|20)\d\d)(?![\d.])/g, '$2').replace(/(?<!\d)(20)\d\d\/(\d\d)(?![\d\/.])/g, '$1$2');
+    for (const m of t.matchAll(JAHR)) { const davor = t.slice(0, m.index); if (m[1] > grenze || m[1] < '1990' || /(?<!\p{L})(seit|geb\S*|gegr\S*|stand|fassung|version|auflage|iso|din|en|nr\.?|nummer|stra(ß|ss)e|str\.|postfach|ab|bis)\s*:?\s*$/iu.test(davor)) continue; p[m[1]] = (p[m[1]] || 0) + plus + (/jahr(es)?\s*:?\s*$/i.test(davor) ? 8 : 0); } };
+  zaehle(betreff || '', 10); const z = (text || '').split('\n\n')[0].split('\n');
+  z.forEach((t, i) => { if (/©|®|\bmarke\b|copyright|gesetz|bgbl|urteil|formular|vordruck/i.test(t)) return; zaehle(t, i < z.length * .5 ? 3 : i < z.length * .85 ? 1 : 0); if (/zeitraum|abrechnungsjahr/i.test(t)) { const d = daten(t).at(-1)?.d.slice(0, 4); if (d && d <= grenze) p[d] = (p[d] || 0) + 6; } });
+  const l = Object.keys(p).filter(j => p[j] > 2).sort((a, b) => p[b] - p[a] || b - a), f = frist?.slice(0, 4);
+  // Eine Abrechnung über 2025 kommt oft erst 2026: dann stehen beide Jahre zur Wahl.
+  return { gut: l[0] || null, alle: [...new Set([...l.slice(0, 2), f && f <= dies ? f : null, l[0] && +l[0] === dies - 1 ? dies : null].filter(Boolean))].slice(0, 3) };
+}
 export function auswerten(seiten, { heute = new Date().toISOString().slice(0, 10), gelernt = {}, sicher = 90, eigene = [], ich = [], bekannte = [] } = {}) {
   seiten = berichtigen(seiten.map(saeubern)); const z = seiten[0] || [], alle = seiten.flatMap((s, i) => s.map(l => i ? { ...l, y: .3 + l.y * .55 } : l)), text = seiten.map(s => s.map(l => l.t).join('\n')).join('\n\n');
   const an = empfaengerFinden(z), namen = [...new Set([...ich, ...(an ? [an.nachname] : [])])];
@@ -349,9 +365,10 @@ export function auswerten(seiten, { heute = new Date().toISOString().slice(0, 10
   const da = betrag && betrag.n != null && !werbung ? betrag : null, unsicher = []; if (!abs.sicher) unsicher.push('absender'); if (!dat.sicher) unsicher.push('datum'); if (!ord.sicher) unsicher.push('ordner'); if (betrag && !betrag.sicher && !werbung) unsicher.push('betrag');
   if (auf.vage) unsicher.push('aufgabe'); if (!betreff && !art) unsicher.push('titel'); if (sicher < 72 || text.length < 120) unsicher.push('text');
   let ba = da?.art; if (ba === 'zahlen' && !auf.aufgabe && auf.abb) ba = 'abbuchung'; if (ba === 'info' && auf.abb) ba = 'abbuchung'; if (ba === 'zahlen' && !auf.aufgabe) ba = 'info';
-  return { titel: titelBauen(betreff, art, ord.id, text, dat.d, abs.name), absender: abs.name, ordner: ord.id, art, briefdatum: dat.d, nurMonat: !!dat.monat, betrag: da?.n ?? null, betragArt: da ? ba : null,
+  const jahre = dat.sicher ? { alle: [] } : jahreFinden(betreff, text, heute, auf.aufgabe?.frist); if (dat.d && !dat.sicher) jahre.alle = [...new Set([dat.d.slice(0, 4), ...jahre.alle])].slice(0, 3);
+  return { titel: titelBauen(betreff, art, ord.id, text, dat.d, abs.name), absender: abs.name, ordner: ord.id, art, briefdatum: dat.d || jahre.gut || null, nurMonat: !!dat.monat, betrag: da?.n ?? null, betragArt: da ? ba : null,
     aufgabe: auf.aufgabe, hinweis: auf.hinweis, kurz: kurztext({ betrag: da, aufgabe: auf.aufgabe, abb: auf.abb, art, text, ss: auf.ss, hinweis: auf.hinweis, datum: dat.d, werbung }), nummern: nummernFinden(alle), text, unsicher,
-    wahl: { ordner: ord.rang, betrag: betrag?.wahl || [], briefdatum: dat.wahl, absender: abs.wahl }, an };
+    wahl: { ordner: ord.rang, betrag: betrag?.wahl || [], briefdatum: dat.wahl, jahre: jahre.alle, absender: abs.wahl }, an };
 }
 /** Auf der Krankmeldung steht die Praxis im Stempelfeld: direkt über ihrer neunstelligen Betriebsstätten-Nummer. */
 function praxisFinden(z) {
@@ -361,19 +378,46 @@ function praxisFinden(z) {
 }
 
 /** Vergleicht das Ergebnis der Regeln mit dem der KI. Einig = sicher. Uneinig = Vorschlag, über den der Mensch entscheidet. */
+/* ---------- Aus eigenen Einträgen lernen ---------- */
+/** Kontonummern, E-Mail-Adressen, Telefonnummern: daran erkennt man denselben Absender wieder. */
+const marken = t => [...new Set([...(t.match(/\b[A-Z]{2}\d{2}(?:[ \t]?\d){10,20}/g) || []).map(x => x.replace(/\s/g, '')), ...(t.match(/[\w.+-]+@[\w-]+\.[\w.]*\w/g) || []).map(x => x.toLowerCase()), ...(t.match(/(?<![\d.,])(?:\+49|0)[ \t]?\d[\d \t\/()-]{6,}\d/g) || []).map(x => x.replace(/^\+49/, '0').replace(/\D/g, '')).filter(x => x.length > 7 && x.length < 14)])];
+const gleicheMarke = (a, b) => a === b || (a.length > 13 && b.length > 13 && /^[A-Z]{2}\d/.test(a) && /^[A-Z]{2}\d/.test(b) && (a.startsWith(b) || b.startsWith(a) || abstand(a, b) < 3));
+const worte = t => new Set((t.toLowerCase().match(/\p{L}{4,}/gu) || []));
+const aehnlich = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n++; return n / (a.size + b.size - n || 1); };
+const titelKern = t => (t || '').toLowerCase().replace(new RegExp(MON.join('|'), 'g'), '').replace(/[^\p{L}]+/gu, '');
+/** Solche Briefe kommen fast immer vom selben Absender. Hier reicht die gleiche Art, sonst muss auch der Text passen. */
+const IMMER_GLEICH = /^(Nebenkostenabrechnung|Mieterhöhung|Mietvertrag|Eigentümerversammlung|Lohnabrechnung|Lohnsteuerbescheinigung|Gehaltsanpassung|Sozialversicherung|Kfz-Steuer|Steuerbescheid|Zählerablesung|Jahresabrechnung|Abschlag|Preisänderung|Rundfunkbeitrag|Krankenkasse|BAföG|Rückmeldung|Rente)$/;
+/** Hast du bei einem ähnlichen Brief schon einmal Absender oder Ordner selbst eingetragen, ist das wieder vorausgewählt. Gefragt wird trotzdem. */
+export function erinnern(r, briefe) {
+  const m = marken(r.text), w = worte(r.text), t = titelKern(r.titel), unklar = f => r.unsicher.includes(f), feld = f => r.unsicher.filter(x => x !== f); let best = null;
+  for (const b of briefe) { if (!b.absender || !b.eigen?.includes('absender')) continue;
+    const bm = marken(b.text || ''), gleich = m.some(x => bm.some(y => gleicheMarke(x, y)) && /* deine eigene Nummer steht in Briefen verschiedener Absender */ !briefe.some(o => o !== b && o.absender && !o.unsicher?.includes('absender') && schluessel(o.absender) !== schluessel(b.absender) && marken(o.text || '').some(y => gleicheMarke(x, y))));
+    const j = aehnlich(w, worte(b.text || '')), p = gleich ? 3 + j : t.length > 4 && t === titelKern(b.titel) && j > .35 ? 2 + j : r.art === b.art && r.ordner === b.ordner && (IMMER_GLEICH.test(r.art || '') || j > .6) ? 1 + j : 0;
+    if (p && (!best || p > best.p || (p === best.p && b.angelegt > best.b.angelegt))) best = { b, p }; }
+  if (!best) return r; const b = best.b, e = { ...r, wahl: { ...r.wahl }, gemerkt: {}, vorher: { absender: r.absender, ordner: r.ordner } }, schl = schluessel(r.absender);
+  // Ein klar gelesener anderer Absender geht vor, außer du hast genau diesen schon einmal berichtigt.
+  const berichtigt = schl && b.regel?.absender && schluessel(b.regel.absender) === schl && schluessel(b.absender) !== schl;
+  if (schl && schl !== schluessel(b.absender) && !berichtigt && (!unklar('absender') || best.p < 2)) return r;
+  if (b.absender !== r.absender && (unklar('absender') || !r.absender || berichtigt)) { e.absender = b.absender; e.unsicher = ['absender', ...feld('absender')]; } if (e.absender === b.absender) e.gemerkt.absender = b.absender;
+  e.wahl.absender = [b.absender, ...(r.wahl?.absender || []).filter(x => x !== b.absender)].slice(0, 4);
+  if (b.ordner !== r.ordner && b.ordner !== 'sonstiges' && best.p >= 2 && (unklar('ordner') || (b.eigen.includes('ordner') && b.regel?.ordner === r.ordner))) { e.ordner = b.ordner; e.art = b.art; e.gemerkt.ordner = b.ordner; e.unsicher = ['ordner', ...e.unsicher.filter(x => x !== 'ordner')]; e.wahl.ordner = [b.ordner, ...(r.wahl?.ordner || []).filter(x => x !== b.ordner)].slice(0, 4); }
+  return e;
+}
 export function zusammenfuehren(r, k, eigen = []) {
   const e = { ...r }, offen = [], vorschlag = {}, u = f => r.unsicher.includes(f), frei = f => !eigen.includes(f), kn = absenderKurz(k.absender || ''), a = schluessel(r.absender), b = schluessel(kn), nah = a && b && (a.includes(b) || b.includes(a)), rang = r.wahl?.ordner || [];
   // Zahlen der KI zählen nur gegen die Regeln, wenn sie wirklich im Brief stehen.
   const tage = new Set(daten(r.text).map(d => d.d)), summen = new Set(betraege(r.text).map(x => x.n)), kf = k.aufgabe?.frist, belegt = !kf || tage.has(kf) || k.aufgabe.geschaetzt;
   const zweifel = f => { if (!offen.includes(f)) offen.push(f); };
   if (frei('absender') && u('absender') && !kn && !r.absender) zweifel('absender');
-  if (frei('absender') && kn && !nah) { if (u('absender')) e.absender = kn; else { vorschlag.absender = kn; offen.push('absender'); } }
-  if (frei('ordner') && k.ordner !== r.ordner) { if (u('ordner')) { e.ordner = k.ordner; e.art = k.art; if (k.ordner === 'sonstiges' || rang.length > 1 && !rang.slice(0, 2).includes(k.ordner)) zweifel('ordner'); } else { vorschlag.ordner = k.ordner; offen.push('ordner'); } }
+  if (frei('absender') && r.gemerkt?.absender && u('absender') && !nah) { zweifel('absender'); if (kn) vorschlag.absender = kn; }
+  else if (frei('absender') && kn && !nah) { if (u('absender')) e.absender = kn; else { vorschlag.absender = kn; offen.push('absender'); } }
+  if (frei('ordner') && k.ordner !== r.ordner && r.gemerkt?.ordner && u('ordner')) { zweifel('ordner'); vorschlag.ordner = k.ordner; }
+  else if (frei('ordner') && k.ordner !== r.ordner) { if (u('ordner')) { e.ordner = k.ordner; e.art = k.art; if (k.ordner === 'sonstiges' || rang.length > 1 && !rang.slice(0, 2).includes(k.ordner)) zweifel('ordner'); } else { vorschlag.ordner = k.ordner; offen.push('ordner'); } }
   else if (frei('ordner') && u('ordner') && k.ordner === 'sonstiges') zweifel('ordner');
   if (frei('art') && !e.art && k.art) e.art = k.art;
   const istFrist = k.briefdatum && [r.aufgabe?.frist, kf].includes(k.briefdatum);
-  if (frei('briefdatum') && k.briefdatum !== r.briefdatum && k.briefdatum && !istFrist) { if (u('datum') && tage.has(k.briefdatum)) e.briefdatum = k.briefdatum; else if (u('datum') || tage.has(k.briefdatum)) { vorschlag.briefdatum = k.briefdatum; offen.push('datum'); } }
-  if (frei('briefdatum') && u('datum') && !e.briefdatum) zweifel('datum');
+  if (frei('briefdatum') && k.briefdatum !== r.briefdatum && k.briefdatum && !istFrist) { if (u('datum') && tage.has(k.briefdatum)) e.briefdatum = k.briefdatum; else if (u('datum') && nurJahr(r.briefdatum)) zweifel('datum'); else if (u('datum') || tage.has(k.briefdatum)) { vorschlag.briefdatum = k.briefdatum; offen.push('datum'); } }
+  if (frei('briefdatum') && u('datum') && (!e.briefdatum || nurJahr(e.briefdatum))) zweifel('datum');
   if (frei('betrag') && u('betrag') && k.betrag == null) zweifel('betrag');
   // In Bescheinigungen stehen Jahressummen, aber kein Betrag, der jemanden etwas angeht. Sieht sonst nur die KI einen Betrag, wird nachgefragt.
   if (frei('betrag') && k.betrag !== r.betrag && !(r.betrag == null && !u('betrag') && /^(Krankmeldung|Personalunterlagen|Sozialversicherung|Zeugnis)$/.test(r.art))) { if (r.betrag == null || u('betrag')) { if (summen.has(k.betrag)) { e.betrag = k.betrag; e.betragArt = k.betragArt; if (!u('betrag')) offen.push('betrag'); } else if (k.betrag != null) { vorschlag.betrag = k.betrag; offen.push('betrag'); } } else if (k.betrag != null && summen.has(k.betrag)) { vorschlag.betrag = k.betrag; offen.push('betrag'); } }
@@ -385,6 +429,6 @@ export function zusammenfuehren(r, k, eigen = []) {
   if (e.briefdatum !== r.briefdatum) e.nurMonat = false;
   // Vorschläge für die Rückfrage: zuerst, was die KI meint, dann die Rangliste der Regeln.
   const vorn = (x, l = []) => [...new Set([x, ...l].filter(v => v != null && v !== ''))].slice(0, 4), w = r.wahl || {};
-  e.wahl = { ordner: vorn(e.ordner === 'sonstiges' ? k.ordner === 'sonstiges' ? null : k.ordner : e.ordner, [k.ordner === 'sonstiges' ? null : k.ordner, ...(w.ordner || [])]), briefdatum: vorn(tage.has(k.briefdatum) && !istFrist ? k.briefdatum : null, w.briefdatum), absender: vorn(kn, w.absender), betrag: summen.has(k.betrag) && !(w.betrag || []).some(x => x.n === k.betrag) ? [{ n: k.betrag, text: 'laut KI' }, ...(w.betrag || [])].slice(0, 4) : w.betrag || [] };
+  e.wahl = { jahre: w.jahre, ordner: vorn(e.ordner === 'sonstiges' ? k.ordner === 'sonstiges' ? null : k.ordner : e.ordner, [k.ordner === 'sonstiges' ? null : k.ordner, ...(w.ordner || [])]), briefdatum: vorn(tage.has(k.briefdatum) && !istFrist ? k.briefdatum : null, w.briefdatum), absender: r.gemerkt?.absender ? vorn(r.gemerkt.absender, [kn, ...(w.absender || [])]) : vorn(kn, w.absender), betrag: summen.has(k.betrag) && !(w.betrag || []).some(x => x.n === k.betrag) ? [{ n: k.betrag, text: 'laut KI' }, ...(w.betrag || [])].slice(0, 4) : w.betrag || [] };
   return { ...e, unsicher: offen, vorschlag };
 }

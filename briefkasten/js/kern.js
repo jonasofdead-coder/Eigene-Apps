@@ -1,6 +1,6 @@
 // Zustand der App: Briefe laden, anlegen, auslesen, ändern und mit der KI am PC abgleichen.
 import * as db from './db.js'; import * as B from './bild.js'; import * as ocr from './ocr.js';
-import { auswerten, zusammenfuehren, schluessel, artFinden, wortMuster, euro } from './extrakt.js'; import { ORDNER } from './ordner.js'; import { heute, tageBis } from './filter.js';
+import { auswerten, zusammenfuehren, schluessel, artFinden, wortMuster, euro, nurJahr, erinnern } from './extrakt.js'; import { ORDNER } from './ordner.js'; import { heute, tageBis } from './filter.js';
 
 export const zustand = { bereit: false, briefe: [], einst: { gelernt: {}, eigene: [], name: '', namen: {}, pc: null, kiModus: 'alle', gesichert: null, ansicht: 'liste' }, liest: null, pcDa: null, pcFehler: '', meldung: null };
 const hoerer = new Set(); export const abonnieren = f => (hoerer.add(f), () => hoerer.delete(f)); export const neu = () => hoerer.forEach(f => f());
@@ -61,7 +61,7 @@ export async function verarbeiten() {
         if (r.bild !== c) { c.width = c.height = 0; c = r.bild; const blob = await B.alsBlob(c, .8); await db.bilderSpeichern(b.id, { ['s' + i]: await blob.arrayBuffer() }); b.seiten[i] = [c.width, c.height]; if (!i) neueErste = blob; }
         seiten.push(r.zeilen); if (!i) sicher = r.sicher; c.width = c.height = 0; }
       if (neueErste) { await db.bilderSpeichern(b.id, await kleineBilder(neueErste)); bildVergessen(b.id); }
-      const jetzt = briefVon(b.id); if (jetzt) await fertigGelesen(uebernehmen(jetzt, auswerten(seiten, { heute: heute(), gelernt: zustand.einst.gelernt, sicher, eigene: zustand.einst.eigene, ich: eigeneNamen(), bekannte: [...new Set(zustand.briefe.filter(x => x.id !== b.id && x.stand === 'fertig' && (x.eigen.includes('absender') || !x.unsicher.includes('absender'))).map(x => x.absender).filter(Boolean))] })));
+      const jetzt = briefVon(b.id); if (jetzt) await fertigGelesen(uebernehmen(jetzt, erinnern(auswerten(seiten, { heute: heute(), gelernt: zustand.einst.gelernt, sicher, eigene: zustand.einst.eigene, ich: eigeneNamen(), bekannte: [...new Set(zustand.briefe.filter(x => x.id !== b.id && x.stand === 'fertig' && (x.eigen.includes('absender') || !x.unsicher.includes('absender'))).map(x => x.absender).filter(Boolean))] }), zustand.briefe.filter(x => x.id !== b.id && x.stand === 'fertig'))));
     } catch (e) { console.error(e); kaputt.add(b.id); const jetzt = briefVon(b.id); if (jetzt) await setze({ ...jetzt, stand: 'fehler', titel: jetzt.titel || 'Brief ohne Text', unsicher: ['text'] }).catch(() => {}); }
     zustand.liest = null; neu();
   } } finally { laeuft = false; sperre?.release?.(); setTimeout(() => { if (!laeuft) ocr.beenden(); }, 45000); abgleich(); }
@@ -73,10 +73,13 @@ async function fertigGelesen(n) {
 }
 /** Worüber die App nachfragt, in dieser Reihenfolge. */
 export const FRAGEN = ['ordner', 'absender', 'datum', 'betrag', 'aufgabe', 'frist', 'text', 'titel'];
-const istAlt = n => n.briefdatum || !n.aufgabe.frist ? tageBis(n.briefdatum || n.angekommen) < -60 && (!n.aufgabe.frist || tageBis(n.aufgabe.frist) < -30) : tageBis(n.aufgabe.frist) < -60;
+const istAlt = n => nurJahr(n.briefdatum) ? (n.aufgabe.frist ? tageBis(n.aufgabe.frist) < -60 : +n.briefdatum < +heute().slice(0, 4) - 1) : n.briefdatum || !n.aufgabe.frist ? tageBis(n.briefdatum || n.angekommen) < -60 && (!n.aufgabe.frist || tageBis(n.aufgabe.frist) < -30) : tageBis(n.aufgabe.frist) < -60;
 /** Alte Briefe: Das Briefdatum gilt als Ankunft, und längst vorbeie Aufgaben zählen nicht als offen. */
 function einordnenZeit(n) {
-  if (!n.eigen.includes('angekommen') && n.briefdatum && tageBis(n.briefdatum) < -30) { n.angekommen = n.briefdatum; n.angekommenGeschaetzt = true; }
+  if (!n.eigen.includes('angekommen')) { const scan = new Date(n.angelegt), am = `${scan.getFullYear()}-${String(scan.getMonth() + 1).padStart(2, '0')}-${String(scan.getDate()).padStart(2, '0')}`;
+    // Ein bloßes Jahr zählt erst, wenn du es bestätigt hast. Sonst rutscht eine neue Abrechnung übers letzte Jahr sofort nach unten.
+    if (n.briefdatum && (nurJahr(n.briefdatum) ? n.eigen.includes('briefdatum') && n.briefdatum < am.slice(0, 4) : tageBis(n.briefdatum) < -30)) { n.angekommen = n.briefdatum; n.angekommenGeschaetzt = true; }
+    else if (n.angekommenGeschaetzt) { n.angekommen = am; n.angekommenGeschaetzt = false; } }
   if (n.aufgabe && !n.aufgabe.erledigt && !n.eigen.includes('aufgabe')) n.aufgabe = { ...n.aufgabe, alt: istAlt(n) };
 }
 function uebernehmen(b, r) {
@@ -84,9 +87,9 @@ function uebernehmen(b, r) {
   for (const k of ['titel', 'absender', 'ordner', 'art', 'briefdatum', 'betrag', 'betragArt', 'aufgabe', 'kurz']) if (!b.eigen.includes(k)) n[k] = r[k];
   if (!b.eigen.includes('briefdatum')) n.nurMonat = r.nurMonat;
   einordnenZeit(n);
-  n.unsicher = r.unsicher.filter(u => !b.eigen.includes(u === 'datum' ? 'briefdatum' : u)); n.regel = { unsicher: r.unsicher, ordner: r.ordner };
+  n.unsicher = r.unsicher.filter(u => !b.eigen.includes(u === 'datum' ? 'briefdatum' : u)); n.gemerkt = r.gemerkt || null; n.regel = { unsicher: r.unsicher, ordner: (r.vorher || r).ordner, absender: (r.vorher || r).absender };
   n.ki = zustand.einst.kiModus === 'alle' || (zustand.einst.kiModus === 'unsicher' && n.unsicher.length) ? 'offen' : null; if (!n.titel) n.titel = 'Brief';
-  n.doppelt = zustand.briefe.find(x => x.id !== b.id && x.stand === 'fertig' && x.briefdatum && x.briefdatum === n.briefdatum && x.betrag === n.betrag && schluessel(x.absender) === schluessel(n.absender) && x.titel === n.titel)?.id || null;
+  n.doppelt = zustand.briefe.find(x => x.id !== b.id && x.stand === 'fertig' && x.briefdatum && x.briefdatum === n.briefdatum && x.betrag === n.betrag && (n.betrag != null || !nurJahr(n.briefdatum)) && schluessel(x.absender) === schluessel(n.absender) && x.titel === n.titel)?.id || null;
   return n;
 }
 export const nochmalLesen = b => setze({ ...b, stand: 'neu', zeilen: null }).then(verarbeiten);
@@ -106,11 +109,11 @@ export async function aendern(id, felder) {
 /** Antwort auf eine Rückfrage. Auch ein bestätigter Wert gilt danach als vom Menschen festgelegt, und der Ordner wird für den Absender gemerkt. */
 export async function beantworten(id, felder, offen = []) {
   const b = await aendern(id, felder) || briefVon(id); if (!b) return; const n = { ...b, unsicher: offen, vorschlag: offen.length ? b.vorschlag : null, eigen: [...new Set([...b.eigen, ...Object.keys(felder)])] };
-  if (felder.ordner) merkeAbsender(n);
+  if (felder.ordner) merkeAbsender(n); if ('briefdatum' in felder) einordnenZeit(n);
   return setze(n);
 }
 function merkeAbsender(b) { const s = schluessel(b.absender); if (s.length > 3) einstellen('gelernt', { ...zustand.einst.gelernt, [s]: { von: b.regel?.ordner || 'sonstiges', zu: b.ordner } }); }
-export const passtSo = b => { if (b.unsicher.includes('ordner') && b.ordner !== 'sonstiges') merkeAbsender(b); return setze({ ...b, unsicher: [], vorschlag: null, eigen: [...new Set([...b.eigen, ...b.unsicher.map(u => ({ datum: 'briefdatum', frist: 'aufgabe' }[u] || u))])] }); };
+export const passtSo = b => { if (b.unsicher.includes('ordner') && b.ordner !== 'sonstiges') merkeAbsender(b); const n = { ...b, unsicher: [], vorschlag: null, eigen: [...new Set([...b.eigen, ...b.unsicher.map(u => ({ datum: 'briefdatum', frist: 'aufgabe' }[u] || u))])] }; if (b.unsicher.includes('datum')) einordnenZeit(n); return setze(n); };
 export async function abhaken(b) {
   const fertig = !b.aufgabe.erledigt; await setze({ ...b, aufgabe: { ...b.aufgabe, erledigt: fertig ? heute() : null }, eigen: [...new Set([...b.eigen, 'aufgabe'])] });
   if (fertig) melde('Erledigt: ' + b.aufgabe.text, { text: 'Rückgängig', f: () => abhaken(briefVon(b.id)) }); else melde(null);

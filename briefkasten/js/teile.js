@@ -41,3 +41,11 @@ export function Lupe({ id, seiten, start = 0, zu }) {
 
 export const Haken = ({ an, f, name }) => html`<button class=${'haken' + (an ? ' an' : '')} role="checkbox" aria-checked=${!!an} aria-label=${name} onClick=${e => { e.stopPropagation(); f(); }}><i>${an && html`<${Symbol} n="check" g=${16} s=${3} />`}</i></button>`;
 export const Leer = ({ n, titel, text, kinder }) => html`<div class="leer"><span><${Symbol} n=${n} g=${34} s=${1.6} /></span><h2>${titel}</h2><p>${text}</p>${kinder}</div>`;
+
+/** Feld für ein Datum. Kennt man den Tag nicht, reicht das Jahr: dann ist der Wert nur "2025". */
+export const datumFehlt = w => !!w && !/^\d{4}-\d\d-\d\d$|^(19|20)\d\d$/.test(w);
+export function DatumFeld({ name, wert, setze, unklar = '' }) {
+  const [j, setJ] = useState(!!wert && wert.length < 10); useEffect(() => { if (wert) setJ(wert.length < 10); }, [wert]);
+  return html`<div class=${'feld datum' + unklar}><label><span>${name}</span>${j ? html`<input key="j" inputmode="numeric" maxlength="4" placeholder="Zum Beispiel 2025" value=${wert.slice(0, 4)} onInput=${e => setze(e.target.value.replace(/\D/g, ''))} />` : html`<input key="t" type="date" value=${wert.length === 10 ? wert : ''} onInput=${e => setze(e.target.value)} />`}</label>
+    <button type="button" class="umschalten" aria-label=${`${name}: ${j ? 'ganzes Datum' : 'nur das Jahr'} eingeben`} onClick=${() => { if (j) setJ(false); else if (wert) setze(wert.slice(0, 4)); else setJ(true); }}>${j ? 'Ganzes Datum' : 'Nur das Jahr'}</button></div>`;
+}

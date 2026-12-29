@@ -1,7 +1,7 @@
 // Start der App und Navigation zwischen den Seiten.
 import { html, render, useState, useEffect, useRef } from '../vendor/preact/preact.js'; import * as K from './kern.js'; import { Symbol, Leer } from './teile.js'; import { Briefe, Ordner, Aufgaben, OrdnerSeite, BriefSeite, Neu, Einstellungen } from './ansichten.js'; import { status } from './filter.js'; import { Nachfrage } from './nachfrage.js';
 const REITER = [['briefe', 'Briefe', 'mail'], ['ordner', 'Ordner', 'folder'], ['aufgaben', 'Aufgaben', 'list-checks']];
-const istApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, istIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+const istApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, istAndroid = /Android/.test(navigator.userAgent), istHandy = istAndroid || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
 
 function App() {
   const [, tick] = useState(0), [reiter, setReiter] = useState('briefe'), [stapel, setStapel] = useState([]), [dateien, setDateien] = useState(null), [filter, setFilter] = useState({ suche: '', jahr: '', ordner: '', status: '' }), [vor, setVor] = useState(false), [frage, setFrage] = useState(null), feld = useRef(), lage = useRef({});
@@ -23,9 +23,9 @@ function App() {
     <div class="meldung" role="status">${m && html`<p>${m.text}${m.aktion && html`<button onClick=${m.aktion.f}>${m.aktion.text}</button>`}</p>`}</div>`;
 }
 function Einrichten({ weiter }) {
-  return html`<div class="einrichten"><img src="icons/icon-192.png" width="88" height="88" alt="" /><h1>Leg den Briefkasten auf deinen Home-Bildschirm</h1><ol class="schritte"><li>Tippe in Safari auf <b><${Symbol} n="share" g=${19} /> Teilen</b>.</li><li>Wähle <b>Zum Home-Bildschirm</b>.</li><li>Öffne die App über das neue Symbol.</li></ol><p>Nur dort bleiben deine Briefe dauerhaft gespeichert. Safari löscht Daten von Webseiten nach einer Weile.</p><button class="text" onClick=${weiter}>Hier nur ausprobieren</button></div>`;
+  return html`<div class="einrichten"><img src="icons/icon-192.png" width="88" height="88" alt="" /><h1>Leg den Briefkasten auf deinen ${istAndroid ? 'Startbildschirm' : 'Home-Bildschirm'}</h1>${istAndroid ? html`<ol class="schritte"><li>Tippe in Chrome oben rechts auf die <b>drei Punkte</b>.</li><li>Wähle <b>Zum Startbildschirm hinzufügen</b> und dann <b>Installieren</b>.</li><li>Öffne die App über das neue Symbol.</li></ol><p>Dort bleiben deine Briefe dauerhaft gespeichert. Im Browser können sie verschwinden, wenn du die Browserdaten löschst.</p>` : html`<ol class="schritte"><li>Tippe in Safari auf <b><${Symbol} n="share" g=${19} /> Teilen</b>.</li><li>Wähle <b>Zum Home-Bildschirm</b>.</li><li>Öffne die App über das neue Symbol.</li></ol><p>Nur dort bleiben deine Briefe dauerhaft gespeichert. Safari löscht Daten von Webseiten nach einer Weile.</p>`}<button class="text" onClick=${weiter}>Hier nur ausprobieren</button></div>`;
 }
-function Wurzel() { const [ok, setOk] = useState(istApp || !istIphone); return ok ? html`<${App} />` : html`<${Einrichten} weiter=${() => setOk(true)} />`; }
+function Wurzel() { const [ok, setOk] = useState(istApp || !istHandy); return ok ? html`<${App} />` : html`<${Einrichten} weiter=${() => setOk(true)} />`; }
 render(html`<${Wurzel} />`, document.getElementById('app'));
 K.starten().catch(e => { console.error(e); document.getElementById('app').innerHTML = '<div class="leer"><h2>Der Speicher lässt sich nicht öffnen</h2><p>Schließe die App ganz und öffne sie neu. Im privaten Modus von Safari funktioniert sie nicht.</p></div>'; });
 
