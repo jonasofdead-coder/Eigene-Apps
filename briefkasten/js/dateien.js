@@ -3,7 +3,8 @@ import * as db from './db.js';
 const enc = new TextEncoder();
 
 export async function weitergeben(datei, titel) {
-  if (navigator.canShare?.({ files: [datei] })) { try { await navigator.share({ files: [datei], title: titel }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
+  // 'tippen': Das Vorbereiten hat zu lange gedauert, das iPhone verlangt einen neuen Fingertipp.
+  if (navigator.canShare?.({ files: [datei] })) { try { await navigator.share({ files: [datei], title: titel }); return true; } catch (e) { if (e.name === 'AbortError') return false; if (e.name === 'NotAllowedError') return 'tippen'; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(datei); a.download = datei.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); return true;
 }
 export const dateiname = s => s.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 70) || 'Brief';
@@ -40,13 +41,17 @@ export async function sichern(briefe, einst, melden = () => {}) {
   const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, verz.length, true); e.setUint16(10, verz.length, true); e.setUint32(12, l - start, true); e.setUint32(16, start, true); teile.push(e.buffer);
   return new File(teile, `Briefkasten-Sicherung-${new Date().toISOString().slice(0, 10)}.zip`, { type: 'application/zip' });
 }
-export async function wiederherstellen(datei, melden = () => {}) {
+/** Liest eine Sicherung ein. Briefe, die es hier schon gibt, werden nur ersetzt, wenn die Sicherung neuer ist. Ein kaputter Brief hält die anderen nicht auf. */
+export async function wiederherstellen(datei, melden = () => {}, { vorhanden = () => null, zuerst = async () => {} } = {}) {
   const falsch = () => new Error('Das ist keine Sicherung aus dieser App.');
   const ende = new Uint8Array(await datei.slice(Math.max(0, datei.size - 400)).arrayBuffer()); let p = ende.length - 22; while (p >= 0 && !(ende[p] === 0x50 && ende[p + 1] === 0x4b && ende[p + 2] === 5 && ende[p + 3] === 6)) p--; if (p < 0) throw falsch();
   const e = new DataView(ende.buffer, p), n = e.getUint16(10, true), vl = e.getUint32(12, true), vs = e.getUint32(16, true), v = new DataView(await datei.slice(vs, vs + vl).arrayBuffer()), dec = new TextDecoder(), eintr = new Map();
   for (let i = 0, o = 0; i < n; i++) { if (v.getUint32(o, true) !== 0x02014b50) throw falsch(); const nl = v.getUint16(o + 28, true), name = dec.decode(new Uint8Array(v.buffer, o + 46, nl)); if (v.getUint16(o + 10, true) !== 0) throw new Error('Diese ZIP-Datei wurde neu gepackt. Bitte die Originaldatei nehmen.'); eintr.set(name, { g: v.getUint32(o + 24, true), l: v.getUint32(o + 42, true), p: v.getUint32(o + 16, true) }); o += 46 + nl + v.getUint16(o + 30, true) + v.getUint16(o + 32, true); }
   const holen = async name => { const x = eintr.get(name); if (!x) throw falsch(); const k = new DataView(await datei.slice(x.l, x.l + 30).arrayBuffer()), s = x.l + 30 + k.getUint16(26, true) + k.getUint16(28, true), b = await datei.slice(s, s + x.g).arrayBuffer(); if (crc(new Uint8Array(b)) !== x.p) throw new Error('Die Sicherung ist beschädigt.'); return b; };
   let d; try { d = JSON.parse(dec.decode(await holen('daten.json'))); } catch (f) { throw /beschädigt/.test(f.message) ? f : falsch(); } if (d.app !== 'briefkasten' || !Array.isArray(d.briefe)) throw falsch();
-  let i = 0; for (const b of d.briefe) { const bilder = {}; for (const name of eintr.keys()) if (name.startsWith(`bilder/${b.id}/`)) bilder[name.slice(`bilder/${b.id}/`.length, -4)] = await holen(name); await db.briefAnlegen(b, bilder); melden(++i / d.briefe.length); }
-  return d;
+  await zuerst(d.einst || {}); let i = 0, neu = 0, da = 0; const kaputt = [];
+  for (const b of d.briefe) { const hier = vorhanden(b.id); if (hier && (b.geaendert || 0) <= (hier.geaendert || 0)) da++; else { const bilder = {}; let ganz = true;
+      try { for (const name of eintr.keys()) if (name.startsWith(`bilder/${b.id}/`)) bilder[name.slice(`bilder/${b.id}/`.length, -4)] = await holen(name); ganz = b.seiten.every((_, k) => bilder['s' + k]); } catch (e) { console.error(e); ganz = false; }
+      if (ganz) { await db.briefAnlegen(b, bilder); neu++; } else kaputt.push(b.titel || 'Brief'); } melden(++i / d.briefe.length); }
+  return { neu, da, kaputt };
 }

@@ -44,10 +44,10 @@ function viereckAus(punkte, B, H) {
   let h = huelle(rand); const hf = flaeche(h);
   while (h.length > 26) { let m = 1e9, mi = 0; for (let i = 0; i < h.length; i++) { const a = flaeche([h[(i + h.length - 1) % h.length], h[i], h[(i + 1) % h.length]]); if (a < m) { m = a; mi = i; } } h.splice(mi, 1); }
   let vb = 0, v = null; const L = h.length;
-  for (let a = 0; a < L - 3; a++) for (let b = a + 1; b < L - 2; b++) for (let e = b + 1; e < L - 1; e++) for (let q = e + 1; q < L; q++) { const F = flaeche([h[a], h[b], h[e], h[q]]); if (F > vb) { vb = F; v = [h[a], h[b], h[e], h[q]]; } }
+  for (let a = 0; a < L - 3; a++) for (let b = a + 1; b < L - 2; b++) for (let e = b + 1; e < L - 1; e++) for (let q = e + 1; q < L; q++) { const A = h[a], C = h[e], D = h[b], G = h[q], F = Math.abs((C[0] - A[0]) * (G[1] - D[1]) - (C[1] - A[1]) * (G[0] - D[0])) / 2; if (F > vb) { vb = F; v = [h[a], h[b], h[e], h[q]]; } }
   if (!v) return null;
   v = ordnen(v); const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), o = len(v[0], v[1]), u = len(v[3], v[2]), li = len(v[0], v[3]), re = len(v[1], v[2]);
-  return { v, passt: vb / hf, voll: punkte.length / hf, anteil: vb / (B * H), gerade: Math.min(o, u) / Math.max(o, u), hoch: Math.min(li, re) / Math.max(li, re) };
+  return { v, passt: vb / hf, voll: punkte.length / hf, anteil: vb / (B * H), gerade: Math.min(o, u) / Math.max(o, u), hoch: Math.min(li, re) / Math.max(li, re), form: Math.max(o + u, li + re) / Math.min(o + u, li + re) };
 }
 function groesstes(frei, B, n) { // größte zusammenhängende Fläche
   const marke = new Uint8Array(n), stapel = new Int32Array(n); let gross = [];
@@ -60,9 +60,66 @@ function groesstes(frei, B, n) { // größte zusammenhängende Fläche
   }
   return gross;
 }
+function grosseFlaechen(frei, B, n, min) { // alle zusammenhängenden Flächen ab min Punkten: Auf hellem Tisch ist der Tisch größer als das Blatt.
+  const marke = new Uint8Array(n), stapel = new Int32Array(n), gross = [];
+  for (let i = 0; i < n; i++) {
+    if (marke[i] || !frei[i]) continue;
+    let sp = 0; const punkte = []; stapel[sp++] = i; marke[i] = 1;
+    const dazu = p => { if (!marke[p] && frei[p]) { marke[p] = 1; stapel[sp++] = p; } };
+    while (sp) { const p = stapel[--sp], px = p % B; punkte.push(p); if (px > 0) dazu(p - 1); if (px < B - 1) dazu(p + 1); if (p >= B) dazu(p - B); if (p < n - B) dazu(p + B); }
+    if (punkte.length >= min) gross.push(punkte);
+  }
+  return gross;
+}
 
+/** Eine Helligkeitskarte ohne Schrift, dazu die Sprünge je Richtung. Weiche Übergänge (Schatten von Hand und Handy) zählen nicht als Kante. */
+function kantenkarte(roh, B, H) {
+  const n = B * H, zu = umkreis(umkreis(roh, B, H, 3, true), B, H, 3, false), g = new Float32Array(n), kx = new Float32Array(n), ky = new Float32Array(n);
+  for (let y = 0; y < H; y++) for (let q = 0; q < B; q++) { let s = 0, m = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const yy = y + j, xx = q + i; if (yy >= 0 && yy < H && xx >= 0 && xx < B) { s += zu[yy * B + xx]; m++; } } g[y * B + q] = s / m; }
+  const sprung = (a, b, c, d, e) => { const v = d - b, w = Math.abs(v) - .5 * (Math.abs(e - d) + Math.abs(b - a)); return w > 0 ? Math.sign(v) * w / (Math.max(b, d) + 12) : 0; };
+  for (let y = 0; y < H; y++) for (let q = 0; q < B; q++) { const i = y * B + q, X = d => g[y * B + Math.min(B - 1, Math.max(0, q + d))], Y = d => g[Math.min(H - 1, Math.max(0, y + d)) * B + q]; kx[i] = sprung(X(-6), X(-2), 0, X(2), X(6)); ky[i] = sprung(Y(-6), Y(-2), 0, Y(2), Y(6)); }
+  return { g, kx, ky };
+}
 /** Sucht die vier Ecken des Blatts. Liefert Ecken in 0..1 oder null, wenn kein Blatt klar zu sehen ist. */
-export function eckenFinden(c, zeig) {
+function eckenKanten(c, zeig) {
+  const B = 260, H = Math.round(B * c.height / c.width), k = leinwand(B, H), x = ctxVon(k), n = B * H;
+  x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, B, H);
+  const d = x.getImageData(0, 0, B, H).data, roh = new Float32Array(n), hellig = new Float32Array(n);
+  // Papier ist hell und wenig farbig: Farbigkeit abziehen trennt es auch von hellen Holztischen. Die zweite Karte ohne Abzug findet farbiges Papier.
+  for (let i = 0; i < n; i++) { const r = d[i * 4], gr = d[i * 4 + 1], b = d[i * 4 + 2], h = .3 * r + .59 * gr + .11 * b; hellig[i] = Math.max(1, h); roh[i] = Math.max(1, h - 1.1 * Math.max(0, Math.max(r, gr, b) - Math.min(r, gr, b) - 8)); }
+  const K = [kantenkarte(roh, B, H), kantenkarte(hellig, B, H)], g = K[0].g, kante = new Float32Array(n), kx = new Float32Array(n), ky = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const a = Math.hypot(K[0].kx[i], K[0].ky[i]), b = Math.hypot(K[1].kx[i], K[1].ky[i]), m = b > a ? K[1] : K[0]; kante[i] = Math.max(a, b); kx[i] = m.kx[i]; ky[i] = m.ky[i]; }
+  const mitte = []; for (let y = H * .3 | 0; y < H * .7; y++) for (let q = B * .3 | 0; q < B * .7; q++) mitte.push(g[y * B + q]); mitte.sort((a, b) => a - b); const hell = mitte[mitte.length * .6 | 0];
+  // Wie viel vom Rand eines Vierecks ist wirklich eine Papierkante (innen heller)? Der Bildrand zählt nur ein wenig.
+  const halt = v => { const e = [], mx = (v[0][0] + v[1][0] + v[2][0] + v[3][0]) / 4, my = (v[0][1] + v[1][1] + v[2][1] + v[3][1]) / 4;
+    for (let k = 0; k < 4; k++) { const a = v[k], b = v[(k + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let nx = (b[1] - a[1]) / l, ny = (a[0] - b[0]) / l, s = 0, z = 0; if (nx * (a[0] - mx) + ny * (a[1] - my) < 0) { nx = -nx; ny = -ny; }
+      for (let i = 1; i < 28; i++) { const X = a[0] + (b[0] - a[0]) * i / 28, Y = a[1] + (b[1] - a[1]) * i / 28; z++; if (X < 4 || Y < 4 || X > B - 5 || Y > H - 5) { s += .35; continue; } let m = 0; for (let t = -2; t < 5; t++) { const px = Math.round(X + nx * t), py = Math.round(Y + ny * t); if (px < 0 || py < 0 || px >= B || py >= H) continue; const q = py * B + px; m = Math.max(m, -(K[0].kx[q] * nx + K[0].ky[q] * ny), -(K[1].kx[q] * nx + K[1].ky[q] * ny)); } s += Math.min(1, Math.max(0, (m - .012) / .03)); }
+      e.push(s / z); }
+    return { mittel: (e[0] + e[1] + e[2] + e[3]) / 4, min: Math.min(...e) }; };
+  let sieger = null; const alle = [], pruefe = (e, art) => { if (e.anteil < .18 || e.anteil > .985 || e.gerade < .6 || e.hoch < .6) return; const h = halt(e.v); if (h.mittel < .5 || h.min < .2 || (e.form > 1.85 && (h.mittel < .8 || h.min < .5))) return;
+    const wert = h.mittel * 2 + h.min + e.gerade * .6 + e.hoch * .4 + Math.min(.85, e.anteil) * 1.1 /* Seitenverhältnis wie A4: Ein Drittel zwischen zwei Knicken soll nicht gewinnen. */ + (e.form > 1.22 && e.form < 1.66 ? 1 : e.form < 1.85 ? .4 : 0), x = { ...e, wert, halt: h.mittel, min: h.min, art }; alle.push(x); if (!sieger || wert > sieger.wert) sieger = x; };
+  for (const t of [.025, .04, .065, .1, .15, .22, .32]) for (const dunkel of [.2, .32, .45]) {
+    const frei = new Uint8Array(n); for (let i = 0; i < n; i++) frei[i] = kante[i] < t && g[i] > hell * dunkel ? 1 : 0;
+    for (const f of grosseFlaechen(frei, B, n, n * .15)) { const e = viereckAus(f, B, H); if (e && e.passt > .92 && e.voll > .6) pruefe(e, 1); } }
+  // Zweiter Weg über gerade Linien: hilft, wenn Knicke oder Schatten die Fläche zerteilen.
+  const D = Math.ceil(Math.hypot(B, H)), W = 90, feld = new Float32Array(W * (2 * D + 1)), co = [], si = []; for (let i = 0; i < W; i++) { co.push(Math.cos(i * Math.PI / W)); si.push(Math.sin(i * Math.PI / W)); }
+  for (let y = 3; y < H - 3; y++) for (let q = 3; q < B - 3; q++) { const i = y * B + q; if (kante[i] < .018) continue; const w = Math.round((Math.atan2(ky[i], kx[i]) + Math.PI * 2) / Math.PI * W), st = Math.min(.08, kante[i]); for (let j = -2; j < 3; j++) { const a = (w + j + W * 4) % W; feld[a * (2 * D + 1) + Math.round(q * co[a] + y * si[a]) + D] += st; } }
+  const linien = { h: [], v: [] }; for (const art of ['h', 'v']) { const l = []; for (let a = 0; a < W; a++) { const senk = a < W * .2 || a > W * .8, waag = a > W * .3 && a < W * .7; if (art === 'v' ? !senk : !waag) continue; for (let r = 1; r < 2 * D; r++) { const v = feld[a * (2 * D + 1) + r]; if (v > 1) l.push([v, a, r - D]); } }
+    l.sort((p, q) => q[0] - p[0]); for (const p of l) { if (linien[art].length > 9) break; const lage = ([, a, r]) => art === 'v' ? (r - H / 2 * si[a]) / co[a] : (r - B / 2 * co[a]) / si[a]; if (!linien[art].some(q => Math.abs(lage(p) - lage(q)) < 9 && Math.min(Math.abs(p[1] - q[1]), W - Math.abs(p[1] - q[1])) < 6)) linien[art].push(p); } }
+  const treff = ([, a, r], [, b, s]) => { const t = co[a] * si[b] - si[a] * co[b]; return [(r * si[b] - s * si[a]) / t, (s * co[a] - r * co[b]) / t]; }, V = linien.v, Q = linien.h, len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (let a = 0; a < V.length; a++) for (let b = a + 1; b < V.length; b++) for (let e = 0; e < Q.length; e++) for (let f = e + 1; f < Q.length; f++) { let v = [treff(V[a], Q[e]), treff(V[b], Q[e]), treff(V[b], Q[f]), treff(V[a], Q[f])]; if (v.some(p => !(p[0] > -B * .06 && p[0] < B * 1.06 && p[1] > -H * .06 && p[1] < H * 1.06))) continue;
+      const F = flaeche(v) / n; if (F < .2) continue; v = ordnen(v); const o = len(v[0], v[1]), u = len(v[3], v[2]), li = len(v[0], v[3]), re = len(v[1], v[2]);
+      // Die Linie liegt mitten auf der Kante, die Fläche aus dem ersten Weg endet etwa zwei Punkte davor.
+      const mx = v.reduce((s, p) => s + p[0], 0) / 4, my = v.reduce((s, p) => s + p[1], 0) / 4; pruefe({ v: v.map(p => [p[0] - Math.sign(p[0] - mx) * 1.6, p[1] - Math.sign(p[1] - my) * 1.6]), anteil: F, gerade: Math.min(o, u) / Math.max(o, u), hoch: Math.min(li, re) / Math.max(li, re), form: Math.max(o + u, li + re) / Math.min(o + u, li + re) }, 2); }
+  // Zwei Seiten nebeneinander haben zusammen auch das Verhältnis von A4, nur quer. Dann gilt die linke, die rechte wird mitgemeldet.
+  let zweite = null; if (sieger && len(sieger.v[0], sieger.v[1]) > len(sieger.v[0], sieger.v[3]) * 1.15) { const w = sieger.v, xm = w.reduce((s, p) => s + p[0], 0) / 4, halb = links => alle.filter(e => e.anteil > sieger.anteil * .33 && e.anteil < sieger.anteil * .56 && e.halt > .7 && e.form > 1.22 && e.form < 1.66 && e.v.every(p => links ? p[0] < xm + B * .03 : p[0] > xm - B * .03)).sort((a, b) => b.wert - a.wert)[0], l = halb(true), r = halb(false); if (l && r) { sieger = l; zweite = r; } }
+  if (zeig) zeig({ sieger, B, H, g, kante, zweite });
+  if (!sieger) return null;
+  // Die Kante selbst zählt nicht zur Fläche, das Blatt reicht rundum etwa zwei Punkte weiter.
+  const fertig = e => { const mx = e.reduce((s, p) => s + p[0], 0) / 4, my = e.reduce((s, p) => s + p[1], 0) / 4, um = 1.6; return e.map(p => [Math.min(1, Math.max(0, (p[0] + Math.sign(p[0] - mx) * um + .5) / B)), Math.min(1, Math.max(0, (p[1] + Math.sign(p[1] - my) * um + .5) / H))]); }, erg = fertig(sieger.v); if (zweite) erg.zweite = fertig(zweite.v); return erg;
+}
+
+function eckenFlaeche(c, zeig) {
   const B = 260, H = Math.round(B * c.height / c.width), k = leinwand(B, H), x = ctxVon(k), n = B * H;
   x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, B, H);
   const d = x.getImageData(0, 0, B, H).data, roh = new Float32Array(n);
@@ -89,6 +146,12 @@ export function eckenFinden(c, zeig) {
   // Die Kante selbst zählt nicht zur Fläche, das Blatt reicht rundum etwa zwei Punkte weiter.
   const e = sieger.v, mx = e.reduce((s, p) => s + p[0], 0) / 4, my = e.reduce((s, p) => s + p[1], 0) / 4, um = 1.6;
   return e.map(p => [Math.min(1, Math.max(0, (p[0] + Math.sign(p[0] - mx) * um + .5) / B)), Math.min(1, Math.max(0, (p[1] + Math.sign(p[1] - my) * um + .5) / H))]);
+}
+const inhalt = v => Math.abs(v.reduce((s, a, i) => s + a[0] * v[(i + 1) % 4][1] - a[1] * v[(i + 1) % 4][0], 0)) / 2;
+/** Zwei Wege, ein Ergebnis. Die Suche über Flächen verwechselt Knicke und Ordnerringe nicht mit dem Blattrand und entscheidet deshalb.
+ *  Die feinere Suche über Kanten springt ein, wenn die erste nichts findet (weiße Tischdecke), und erkennt zwei Seiten auf einem Foto. */
+export function eckenFinden(c) {
+  const a = eckenFlaeche(c), k = eckenKanten(c); if (k?.zweite) return k; if (!k) return a; if (!a) return inhalt(k) > .5 ? k : null; return a;
 }
 
 function homographie(z, q) { // bildet Ziel- auf Quellpunkte ab
@@ -194,3 +257,23 @@ export function resteFinden(c, woerter, hoechstens = 14) {
     erg.push({ x0: Math.max(0, (x0 - 6) * f), y0: Math.max(0, (y0 - 6) * f), x1: Math.min(c.width, (x1 + 7) * f), y1: Math.min(c.height, (y1 + 7) * f) }); }
   return erg.sort((a, b) => a.y0 - b.y0).slice(0, hoechstens);
 }
+
+/** Güte eines geradegezogenen Fotos vor dem Aufhellen: licht = Helligkeit des Papiers, rausch = Körnung, schaerfe = wie steil die Schriftkanten sind (1 = scharf). */
+export function guete(c) { const W = c.width, H = c.height, d = ctxVon(c).getImageData(0, 0, W, H).data, K = 64, sch = [], rau = [], lic = [], kon = [];
+  const v = i => (d[i] * 77 + d[i + 1] * 151 + d[i + 2] * 28) / 256;
+  for (let gy = K; gy + 2 * K < H; gy += K) for (let gx = K; gx + 2 * K < W; gx += K) { const hist = new Uint16Array(256); let n = 0, sx = 0, sy = 0; const diff = new Uint16Array(256);
+      for (let y = gy; y < gy + K; y += 2) for (let x = gx; x < gx + K; x += 1) { const i = (y * W + x) * 4, a = v(i), b = v(i + 8), e = v(i + W * 8); hist[a | 0]++; n++; const m = Math.abs(a - b), o = Math.abs(a - e); if (m > sx) sx = m; if (o > sy) sy = o; diff[Math.abs(a - b) | 0]++; }
+      let s = 0, lo = 0, hi = 255; for (; lo < 255; lo++) { s += hist[lo]; if (s > n * .02) break; } s = 0; for (; hi > 0; hi--) { s += hist[hi]; if (s > n * .3) break; }
+      s = 0; let q = 0; for (; q < 255; q++) { s += diff[q]; if (s > n * .6) break; } lic.push(hi); const spanne = hi - lo; if (spanne > hi * .3) { sch.push(Math.min(sx, sy) / spanne); kon.push(spanne / hi); } else if (spanne < hi * .2) rau.push((q + .5) / hi); }
+  const m = (l, a = .5) => l.length ? l.sort((x, y) => x - y)[l.length * a | 0] : 0; return { licht: m(lic), rausch: m(rau), schaerfe: m(sch), spitze: m(sch, .8), kontrast: m(kon), felder: sch.length }; }
+/** Fassung nur für die Erkennung: körnige Fotos werden geglättet, unscharfe nachgeschärft. Gute Fotos bleiben, wie sie sind. */
+export function fuerErkennung(c, g) { const koernig = g.rausch > KOERNIG, unscharf = !koernig && g.schaerfe > 0 && g.schaerfe < UNSCHARF && g.spitze < .75; if (!koernig && !unscharf) return c;
+  const W = c.width, H = c.height, z = leinwand(W, H), I = ctxVon(c).getImageData(0, 0, W, H), d = I.data; let a = new Uint8ClampedArray(W * H); for (let i = 0; i < a.length; i++) a[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 151 + d[i * 4 + 2] * 28) >> 8;
+  a = kasten(a, W, H, 1); if (unscharf) { const b = kasten(a, W, H, 3); for (let i = 0; i < a.length; i++) a[i] = a[i] + 1.5 * (a[i] - b[i]); }
+  for (let i = 0; i < a.length; i++) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = a[i]; ctxVon(z).putImageData(I, 0, 0); return z; }
+export const KOERNIG = .03, UNSCHARF = .6;
+/** So verwackelt oder unscharf, dass ein neues Foto besser wäre. Gemessen vor dem Aufhellen. */
+export function istUnscharf(c) { const g = guete(c); return g.felder > 5 && g.schaerfe < .56 && g.spitze < .75; } // spitze: lange Rahmenlinien allein sind keine Unschärfe
+// Schneller Kastenfilter mit Radius r.
+function kasten(g, W, H, r) { const t = new Float32Array(g.length), z = new Uint8ClampedArray(g.length), n = 2 * r + 1; for (let y = 0; y < H; y++) { const o = y * W; let s = g[o] * r; for (let x = 0; x <= r; x++) s += g[o + Math.min(x, W - 1)]; for (let x = 0; x < W; x++) { t[o + x] = s / n; s += g[o + Math.min(W - 1, x + r + 1)] - g[o + Math.max(0, x - r)]; } }
+  const s = new Float32Array(W); for (let y = -r; y <= r; y++) { const o = Math.min(H - 1, Math.max(0, y)) * W; for (let x = 0; x < W; x++) s[x] += t[o + x]; } for (let y = 0; y < H; y++) { const o = y * W, a = Math.min(H - 1, y + r + 1) * W, b = Math.max(0, y - r) * W; for (let x = 0; x < W; x++) { z[o + x] = s[x] / n; s[x] += t[a + x] - t[b + x]; } } return z; }
