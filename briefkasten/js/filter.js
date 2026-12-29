@@ -1,5 +1,5 @@
 // Suche, Filter und Datumstexte.
-import { euro, deutsch, nurJahr } from './extrakt.js';
+import { euro, deutsch, nurJahr, absenderKurz, abstand } from './extrakt.js';
 const MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'], KURZ = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sept.', 'Okt.', 'Nov.', 'Dez.'];
 export const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const tag = s => nurJahr(s) ? s : s ? `${+s.slice(8)}. ${KURZ[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}` : '';
@@ -38,3 +38,13 @@ export function fundstelle(b, suche, ordnerName) {
 }
 export const sortiert = l => [...l].sort((a, b) => b.angekommen.localeCompare(a.angekommen) || b.angelegt - a.angelegt);
 export function gruppiert(l, schl) { const m = new Map(); for (const b of l) { const k = schl(b); (m.get(k) || m.set(k, []).get(k)).push(b); } return [...m]; }
+
+/** Unterordner entstehen von selbst: einer je Absender. "SKF", "SKF GmbH" und "SKF Gruppe" sind derselbe. */
+const GATTUNG = /^(stadt|gemeinde|markt|landkreis|finanzamt|stadtwerke|landratsamt|amtsgericht|sparkasse|volksbank|raiffeisenbank|hochschule|universitat|schule|gymnasium|autohaus|hausverwaltung|praxis|kanzlei|dr|firma|deutsche|technische|staatliche|industrie|bundesamt|verein)$/;
+export function unterordner(l) {
+  const worte = s => norm(absenderKurz(s)).split(/[^a-z0-9]+/).filter(Boolean), zahl = new Map(), gr = []; for (const b of l) zahl.set(b.absender || '', (zahl.get(b.absender || '') || 0) + 1);
+  const namen = [...zahl.keys()].filter(Boolean).map(n => ({ n, w: worte(n) })).sort((a, b) => a.w.length - b.w.length || zahl.get(b.n) - zahl.get(a.n) || a.n.localeCompare(b.n));
+  for (const x of namen) { const k = x.w.join(' '), g = gr.find(g => (g.w.length && !(g.w.length === 1 && GATTUNG.test(g.w[0])) && g.w.every((q, i) => q === x.w[i])) || (g.id.length > 6 && abstand(g.id, k) < (g.id.length > 18 ? 3 : 2))); if (g) g.namen.push(x.n); else gr.push({ id: k || x.n, w: x.w, namen: [x.n] }); }
+  const fertig = gr.map(g => ({ id: g.id, name: [...g.namen].sort((a, b) => zahl.get(b) - zahl.get(a) || a.length - b.length)[0], briefe: l.filter(b => g.namen.includes(b.absender)) })).sort((a, b) => b.briefe.length - a.briefe.length || a.name.localeCompare(b.name));
+  if (zahl.has('')) fertig.push({ id: '-', name: 'Ohne Absender', briefe: l.filter(b => !b.absender) }); return fertig;
+}

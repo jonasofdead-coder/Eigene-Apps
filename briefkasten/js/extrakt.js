@@ -81,7 +81,7 @@ const BRAUCHT_ORT = /^(finanzamt|stadtwerke|stadtverwaltung|landratsamt|rathaus|
 export const absenderKurz = s => s.replace(/\s*[–—|•·]\s.*$/, '').replace(RECHT, '').replace(/[\s,;:.&-]+$/, '').replace(/\s{2,}/g, ' ').trim() || s.trim();
 export const schluessel = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
 
-function abstand(a, b) { if (Math.abs(a.length - b.length) > 2) return 9; let v = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const n = [i]; for (let j = 1; j <= b.length; j++) n[j] = Math.min(v[j] + 1, n[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); v = n; } return v[b.length]; }
+export function abstand(a, b) { if (Math.abs(a.length - b.length) > 2) return 9; let v = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const n = [i]; for (let j = 1; j <= b.length; j++) n[j] = Math.min(v[j] + 1, n[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); v = n; } return v[b.length]; }
 /** Mindestens ein Wort, das ein Wort sein kann: mit Selbstlaut und verschiedenen Buchstaben. Bekannte Kürzel wie HDI dürfen ohne sein. */
 const NURSORTE = /^(krankenkasse|versicherung|bank|verein|schule|praxis|klinik|werkstatt|kanzlei|beh[öo]rde|sparkasse|zahnarzt)$/i;
 const echtesWort = s => BEKANNT.some(b => b[0].test(s)) || !NURSORTE.test(s) && (l => l.filter(w => new Set(w.toLowerCase()).size > 2).length > l.length / 2)(s.match(/\p{L}{3,}/gu) || []) && (s.match(/\p{L}{3,}/gu) || []).some(w => new Set(w.toLowerCase()).size > 2 && (/[aeiouyäöü]/i.test(w) && /[^aeiouyäöü]/i.test(w) || w.length < 5 && w === w.toUpperCase()));
@@ -127,18 +127,19 @@ function briefdatum(z, heute, text) {
   const frist = new Set(); for (const d of daten(text)) if (/(\bbis|sp[äa]testens|f[äa]llig|abgebucht|gültig|zum|seit|\bab|letzter tag)[^.\n]{0,22}$/i.test(text.slice(Math.max(0, d.i - 40), d.i))) frist.add(d.d);
   const zahl = {}; for (const d of daten(text)) zahl[d.d] = (zahl[d.d] || 0) + 1;
   abs.forEach((l, n) => { for (const d of daten(l.t)) { if (d.d > grenze) continue; const vorher = abs[n - 1], davor = (l.t.slice(0, d.i).trim() || (vorher?.i === l.i ? vorher.t : '')).toLowerCase(), allein = !l.t.slice(0, d.i).trim() && l.t.length < d.l + 12, etikett = allein && vorher?.i === l.i && vorher.t.length < 15 && !/\d/.test(vorher.t);
-    let p = l.y < .45 ? 3 : 0;
+    let p = l.y < .45 ? 3 : 0; const unterschrift = /^\p{Lu}[\p{L} .\/-]{2,30},\s*(den\s*)?$/iu.test(davor) && !/tag,?\s*(den\s*)?$|mittwoch/.test(davor) && !l.t.slice(d.i + d.l).trim(); // "Würzburg, den 3. Juli 2021" steht bei Zeugnissen und Verträgen unten
     // "Datum" als Spaltenkopf ein bis zwei Zeilen darüber
     const kopf = abs.some(a => /^datum:?$/i.test(a.t) && l.y - a.y > .004 && l.y - a.y < .03 && (a.x == null || l.x == null || Math.abs(a.x - l.x) < .12));
     if (kopf || /(^|[^\p{L}-])(brief)?datum\s*:?\s*$/u.test(davor) || /^\s*datum/.test(davor)) p += 11;
     else if (/(rechnungs|ausstellungs|druck|erstellungs|bescheid)-?datum|(aus|fest|er|be)?-?ge?stellt am|[üu]bermittelt am|erstellt am|ausgefertigt am/.test(davor)) p += 9;
     else if (/(mon|diens|donners|frei|sams|sonn)tag,?\s*(den\s*)?$|mittwoch,?\s*(den\s*)?$/.test(davor)) p -= 9;
     else if (/\p{L}{3,},?\s*(den|,)\s*$/u.test(davor) && l.y < .5) p += 7;
+    else if (l.y >= .5 && unterschrift) p += 7;
     else if (/geb|eintritt|geburts|zeitraum|von\s*$|bis|liefer|leistung|behandlung|ab\s*$|seit|zum\s*$|am\s*$|fällig|stichtag|austritt|ablauf/.test(davor)) p -= 6;
     else if (allein && l.y < .5) p += etikett ? 1 : 5;
     if (allein && betraege(l.zeile.t).length) p -= 7; // Zeile einer Leistungstabelle
     if (/^\s*(bis|–|-)/.test(l.t.slice(d.i + d.l, d.i + d.l + 5))) p -= 4;
-    if (frist.has(d.d) && !kopf && !/datum\s*:?\s*$/.test(davor)) p -= 12;
+    if (frist.has(d.d) && !kopf && !unterschrift && !/datum\s*:?\s*$/.test(davor)) p -= 12;
     if (post && Math.abs((+d.d.slice(0, 4) - +post.slice(0, 4)) * 12 + +d.d.slice(5, 7) - +post.slice(5)) < 2) p += 4;
     p += Math.min(3, (zahl[d.d] - 1) * 1.5); const schwach = l.zeile.schwach?.some(w => w.includes(l.t.slice(d.i, d.i + d.l).trim()));
     k.push({ d: d.d, p: p - l.i * .02, schwach, fest: p >= 6 || allein }); } });
@@ -178,7 +179,10 @@ function einordnen(z, text, betreff, absender, gelernt, eigene) {
   if (/personal(frage)?bogen/i.test(rumpf)) plus('arbeit', 25);
   if (/arbeitsunf[äa]hig(keits-|keitsbescheinigung| seit)/i.test(rumpf) && /diagnose|erstbescheinigung|folgebescheinigung/i.test(rumpf)) plus('gesundheit', 25);
   if (/(?<!lohn)steuerbescheinigung/i.test(b)) plus('steuer', 14);
-  if (/zeugnis/i.test(b) && /t[äa]tigkeit|unternehmen|arbeitgeber|besch[äa]ftig/i.test(rumpf) && !/hochschule|universit|schule\b/i.test(kopf)) plus('arbeit', 20);
+  // Arbeits- und Praktikumszeugnisse gehören zur Arbeit, alle anderen zur Schule. "Zwischenzeugnis" gibt es bei beiden.
+  if (/(arbeits|praktikums|dienst)-?zeugnis/i.test(b)) plus('arbeit', 30);
+  else if (/(?<!f[üu]hrungs)zeugnis|hochschulreife/i.test(b) && /schuljahr|jahrgangsstufe|klassenleit|gymnasium|realschule|abitur|abschlusspr[üu]fung|(bachelor|master|diplom)pr[üu]fung/i.test(rumpf)) plus('bildung', 25);
+  else if (/zeugnis/i.test(b) && /t[äa]tigkeit|unternehmen|arbeitgeber|besch[äa]ftig/i.test(rumpf) && !/hochschule|universit|schule\b/i.test(kopf)) plus('arbeit', 20);
   if (/finanzamt/i.test(kopf)) plus('steuer', 12);
   if (/kfz-?versicherung/i.test(b)) plus('versicherung', 12);
   if (/krankenkasse/i.test(absender)) plus('gesundheit', 10);
@@ -280,7 +284,7 @@ function fristFinden(s, basis, heuteBasis) {
   return null;
 }
 const saetze = t => t.replace(/\s*\n\s*/g, ' ').split(/(?<=[^\d\s.]{2}[.!?])\s+(?=[\p{Lu}\d])|(?<=\d{4}[.!?])\s+(?=\p{Lu}\p{Ll}+ )|(?<=[€%][.!?])\s+(?=\p{Lu})/u);
-const OHNEAUFGABE = /^(Krankmeldung|Lohnabrechnung|Personalunterlagen|Sozialversicherung|Steuerbescheinigung|Zeugnis)$/;
+const OHNEAUFGABE = /^(Krankmeldung|Lohnabrechnung|Personalunterlagen|Sozialversicherung|Steuerbescheinigung|Zeugnis|Notenübersicht|Urkunde)$/;
 function aufgabeFinden(z, betreff, datum, betrag, heute, art) {
   const links = z.filter(l => l.s?.[0]?.x < .4 && l.s[0].t.length > 40).length > 2;
   if (links) z = z.map(l => { if (l.y < .35 || !l.s || betraege(l.t).length) return l; const s = l.s.filter(q => !(q.x > .7)); return s.length === l.s.length ? l : { ...l, s, t: s.map(q => q.t).join('\t') }; }).filter(l => l.t);
@@ -301,7 +305,7 @@ function aufgabeFinden(z, betreff, datum, betrag, heute, art) {
   if (/^(Krankmeldung|Lohnabrechnung|Personalunterlagen|Sozialversicherung|Steuerbescheinigung)$/.test(art)) beste = null;
   // Sicherheitsnetz: Im Text steht "bis <Datum>", aber es wurde keine Aufgabe erkannt. Dann lieber nachfragen.
   const fristOffen = !beste && !nichts && !abb && ss.some(s => !RECHTSMITTEL.test(s) && daten(s).some(d => d.d >= (datum || heute) && /\bbis\s+(sp[äa]testens\s+|zum\s+|am\s+|einschlie[ßs]lich\s+)*$/i.test(s.slice(0, d.i)) && !/(preis|g[üu]ltig|laufzeit|garantie|vertrag|zeitraum|monat)[^.]{0,14}\bbis\b/i.test(s) && !/(vom?|ab|seit|zwischen)\s[^.]{0,12}\d{1,2}\.[^a-zäöü]{0,14}\bbis/i.test(s)));
-  return { aufgabe: beste ? { text: beste.n, frist: beste.f?.d || null, geschaetzt: beste.f ? !beste.f.sicher : false } : null, hinweis, abb, vage: fristOffen && !OHNEAUFGABE.test(art) || !beste && !nichts && !abb && !/^(Krankmeldung|Lohnabrechnung|Personalunterlagen|Sozialversicherung|Steuerbescheid|Steuerbescheinigung|Zeugnis)$/.test(art) && /\bbitte\b/i.test(ss.filter(s => !RECHTSMITTEL.test(s) && !/bewahren|pr[üu]fen sie die angaben|bitte (beachten|wenden)|bitte (geben sie )?bei/i.test(s)).join(' ')), ss: prosa };
+  return { aufgabe: beste ? { text: beste.n, frist: beste.f?.d || null, geschaetzt: beste.f ? !beste.f.sicher : false } : null, hinweis, abb, vage: fristOffen && !OHNEAUFGABE.test(art) || !beste && !nichts && !abb && !/^(Krankmeldung|Lohnabrechnung|Personalunterlagen|Sozialversicherung|Steuerbescheid|Steuerbescheinigung|Zeugnis|Notenübersicht|Urkunde)$/.test(art) && /\bbitte\b/i.test(ss.filter(s => !RECHTSMITTEL.test(s) && !/bewahren|pr[üu]fen sie die angaben|bitte (beachten|wenden)|bitte (geben sie )?bei/i.test(s)).join(' ')), ss: prosa };
 }
 
 /* ---------- Nummern ---------- */
@@ -420,7 +424,7 @@ export function zusammenfuehren(r, k, eigen = []) {
   if (frei('briefdatum') && u('datum') && (!e.briefdatum || nurJahr(e.briefdatum))) zweifel('datum');
   if (frei('betrag') && u('betrag') && k.betrag == null) zweifel('betrag');
   // In Bescheinigungen stehen Jahressummen, aber kein Betrag, der jemanden etwas angeht. Sieht sonst nur die KI einen Betrag, wird nachgefragt.
-  if (frei('betrag') && k.betrag !== r.betrag && !(r.betrag == null && !u('betrag') && /^(Krankmeldung|Personalunterlagen|Sozialversicherung|Zeugnis)$/.test(r.art))) { if (r.betrag == null || u('betrag')) { if (summen.has(k.betrag)) { e.betrag = k.betrag; e.betragArt = k.betragArt; if (!u('betrag')) offen.push('betrag'); } else if (k.betrag != null) { vorschlag.betrag = k.betrag; offen.push('betrag'); } } else if (k.betrag != null && summen.has(k.betrag)) { vorschlag.betrag = k.betrag; offen.push('betrag'); } }
+  if (frei('betrag') && k.betrag !== r.betrag && !(r.betrag == null && !u('betrag') && /^(Krankmeldung|Personalunterlagen|Sozialversicherung|Zeugnis|Notenübersicht|Urkunde)$/.test(r.art))) { if (r.betrag == null || u('betrag')) { if (summen.has(k.betrag)) { e.betrag = k.betrag; e.betragArt = k.betragArt; if (!u('betrag')) offen.push('betrag'); } else if (k.betrag != null) { vorschlag.betrag = k.betrag; offen.push('betrag'); } } else if (k.betrag != null && summen.has(k.betrag)) { vorschlag.betrag = k.betrag; offen.push('betrag'); } }
   if (frei('aufgabe')) { if (!r.aufgabe && k.aufgabe) { if (!u('aufgabe') && /k[üu]ndig|widerspr|einspruch|einwend/i.test(k.aufgabe.text)) { /* ein Recht, keine Pflicht */ } else if (belegt && (u('aufgabe') || kf)) { e.aufgabe = k.aufgabe; if (!u('aufgabe')) offen.push('aufgabe'); /* nur die KI sieht hier etwas zu tun: lieber kurz fragen */ } else { vorschlag.aufgabe = k.aufgabe; offen.push('aufgabe'); } }
     else if (r.aufgabe && k.aufgabe?.frist && k.aufgabe.frist !== r.aufgabe.frist) { if (r.aufgabe.frist && !tage.has(k.aufgabe.frist)) { /* von der KI ausgerechnet: Regeln behalten recht */ } else if (belegt && (!r.aufgabe.frist || r.aufgabe.geschaetzt)) e.aufgabe = { ...r.aufgabe, frist: k.aufgabe.frist, geschaetzt: k.aufgabe.geschaetzt }; else { vorschlag.frist = k.aufgabe.frist; offen.push('frist'); } } }
   if (frei('betragArt') && e.betrag != null) { const zahlt = e.aufgabe && /zahl|überweis|begleich/i.test(e.aufgabe.text); if (zahlt) e.betragArt = 'zahlen'; else if (e.betragArt === 'zahlen') e.betragArt = ABBUCHUNG.test(r.text) ? 'abbuchung' : 'info'; }

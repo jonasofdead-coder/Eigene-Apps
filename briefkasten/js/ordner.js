@@ -10,7 +10,7 @@ export const ORDNER = [
   { id: 'gesundheit', name: 'Gesundheit', icon: 'heart-pulse', farbe: '#d6407f' },
   { id: 'telefon', name: 'Internet & Handy', icon: 'wifi', farbe: '#3f51b5' },
   { id: 'bank', name: 'Bank', icon: 'credit-card', farbe: '#2e7d5b' },
-  { id: 'bildung', name: 'Uni & Bildung', icon: 'graduation-cap', farbe: '#a0522d' },
+  { id: 'bildung', name: 'Schule & Uni', icon: 'graduation-cap', farbe: '#a0522d', start: true },
   { id: 'behoerde', name: 'Behörden', icon: 'building-2', farbe: '#6d5a4b' },
   { id: 'sonstiges', name: 'Sonstiges', icon: 'folder', farbe: '#7b8794', start: true },
 ];
@@ -42,6 +42,11 @@ export const MERKMALE = [
   ['bank', 4, /(sparkassen|giro|debit|kredit|master|bank)-?card|(neue|alte) karte\b.*\bpin\b/is],
   ['bank', 3, /bankkarte|girocard|online-?banking|schufa/i],
   ['bildung', 6, /semesterbeitrag|r[üu]ckmeldung|sommersemester|wintersemester|immatrikulation|exmatrikulation|matrikelnummer|studierendenwerk|baf[öo]g|pr[üu]fungsamt|studienbescheinigung|studiengeb/i],
+  ['bildung', 8, /(jahres|halbjahres|schul|abschluss|abitur|abgangs|semester|pr[üu]fungs|bachelor|master|diplom|ausbildungs|hochschul)-?zeugnis|hochschulreife|mittlere[nr]? (reife|schulabschluss)|abiturpr[üu]fung|notenspiegel|noten[üu]bersicht|leistungs[üu]bersicht|transcript of records|akademischen grad|volkshochschule/i],
+  ['bildung', 5, /schuljahr|jahrgangsstufe|klassenleit|\bects\b/i],
+  ['bildung', 2, /(gymnasium|realschule|mittelschule|grundschule|berufsschule)(?![\p{L}-]*(str|platz|weg))/iu],
+  ['behoerde', 3, /wahlbenachrichtigung|wahlamt|wahlraum|wahllokal|wahlbezirk/i],
+  ['behoerde', 6, /f[üu]hrungszeugnis|bundesamt f[üu]r justiz/i],
   ['bildung', 3, /hochschule|universit[äa]t|\bschule\b|ausbildung|\bihk\b|(schul|abschluss|abitur|semester)-?zeugnis|studium|seminar|kursgeb/i],
   ['behoerde', 5, /b[üu]rgerb[üu]ro|einwohnermeldeamt|personalausweis|reisepass|landratsamt|agentur f[üu]r arbeit|jobcenter|familienkasse|kindergeld|wahlbenachrichtigung|standesamt|amtsgericht (?!.{0,30}hrb)|deutsche rentenversicherung|renteninformation|elterngeld|wohngeld|stadtkasse|gemeindekasse|(abfall|m[üu]ll|kindergarten|hunde)(geb[üu]hr|steuer)|kindertagesst[äa]tte/i],
   ['behoerde', 2, /aktenzeichen|(?<!\b(uns|mir|bitte)\b.{0,40})bescheid\b(?! (geben|sagen|wissen))|beh[öo]rde|rathaus|gemeinde|ordnungsamt/i],
@@ -59,8 +64,8 @@ export const ARTEN = {
   gesundheit: [['Krankmeldung', /arbeitsunf[äa]hig(keits)?(-|bescheinigung| seit| geschrieben)|krankschreibung/i], ['Arztrechnung', /rechnung|liquidation|erlauben wir uns zu berechnen/i], ['Krankenkasse', /krankenkasse|zusatzbeitrag|gesundheitskarte|versichertennummer/i], ['Befund', /befund|diagnose|arztbrief/i], ['Termin', /termin|vorsorge/i]],
   telefon: [['Rundfunkbeitrag', /rundfunkbeitr[aä]g/i], ['Rechnung', /rechnung/i], ['Termin', /techniker|\btermin/i], ['Vertrag', /vertrag|tarif|willkommen/i], ['Kündigung', /k[üu]ndigung/i]],
   bank: [['Kontoauszug', /kontoauszug/i], ['Kreditkarte', /kreditkarte/i], ['Karte & PIN', /\bpin\b|girocard|bankkarte|sparkassen-?card/i], ['Bausparen', /bauspar/i], ['Kredit', /darlehen|kredit/i], ['Geänderte Bedingungen', /bedingungen|entgelt|preis- und leistungsverzeichnis/i]],
-  bildung: [['Rückmeldung', /r[üu]ckmeldung|semesterbeitrag/i], ['BAföG', /baf[öo]g/i], ['Bescheinigung', /bescheinigung/i], ['Prüfung', /pr[üu]fung|noten/i], ['Zulassung', /zulassung|immatrikulation/i]],
-  behoerde: [['Rente', /rente/i], ['Bescheid', /(?<!\b(uns|mir|bitte)\b.{0,40})bescheid(?! (geben|sagen|wissen))/i], ['Wahl', /wahlbenachrichtigung/i], ['Ausweis', /ausweis|reisepass/i], ['Anhörung', /anh[öo]rung/i]],
+  bildung: [['Rückmeldung', /r[üu]ckmeldung|semesterbeitrag/i], ['BAföG', /baf[öo]g/i], ['Zeugnis', /(?<!f[üu]hrungs)zeugnis/i], ['Notenübersicht', /notenspiegel|noten[üu]bersicht|leistungs[üu]bersicht|transcript of records/i], ['Urkunde', /urkunde|zertifikat|akademischen grad/i], ['Bescheinigung', /bescheinigung/i], ['Einladung', /einladung|elternabend/i], ['Prüfung', /pr[üu]fung|noten/i], ['Zulassung', /zulassung|immatrikulation/i]],
+  behoerde: [['Führungszeugnis', /f[üu]hrungszeugnis/i], ['Rente', /rente/i], ['Bescheid', /(?<!\b(uns|mir|bitte)\b.{0,40})bescheid(?! (geben|sagen|wissen))/i], ['Wahl', /wahlbenachrichtigung/i], ['Ausweis', /ausweis|reisepass/i], ['Anhörung', /anh[öo]rung/i]],
   sonstiges: [['Angebot', /\bangebot\b/i], ['Gutschrift', /gutschrift/i], ['Einladung', /einladung|laden (wir )?sie/i], ['Kündigung', /k[üu]ndigung/i], ['Vertrag', /vertrag/i], ['Information', /information|[äa]nderung/i]],
 };
 
