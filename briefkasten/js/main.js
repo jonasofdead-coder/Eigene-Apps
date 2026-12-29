@@ -29,7 +29,8 @@ function Wurzel() { const [ok, setOk] = useState(istApp || !istIphone); return o
 render(html`<${Wurzel} />`, document.getElementById('app'));
 K.starten().catch(e => { console.error(e); document.getElementById('app').innerHTML = '<div class="leer"><h2>Der Speicher lässt sich nicht öffnen</h2><p>Schließe die App ganz und öffne sie neu. Im privaten Modus von Safari funktioniert sie nicht.</p></div>'; });
 
+let erste = !navigator.serviceWorker?.controller; // Beim allerersten Öffnen ist die Version nicht "neu"
 if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('ohnesw')) navigator.serviceWorker.register('sw.js').then(r => {
-  const neu = w => w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) K.melde('Neue Version da', { text: 'Neu laden', f: () => { navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); w.postMessage('jetzt'); } }); });
+  const gesehen = new Set(), neu = w => w && !gesehen.has(w) && gesehen.add(w) && w.addEventListener('statechange', () => { if (w.state !== 'installed') return; if (erste) { erste = false; return; } if (navigator.serviceWorker.controller) K.melde('Neue Version da', { text: 'Neu laden', f: () => { navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); w.postMessage('jetzt'); } }); });
   neu(r.installing); r.addEventListener('updatefound', () => neu(r.installing)); document.addEventListener('visibilitychange', () => !document.hidden && r.update().catch(() => {}));
 }).catch(console.error);
